@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Launcher for the acq runtime.
+
+Resolves the runtime directory relative to this file so the bundle works from a
+checkout, a symlinked skill install, or a copied user install.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+RUNTIME = Path(__file__).resolve().parents[1] / "runtime"
+sys.path.insert(0, str(RUNTIME))
+
+from acq.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())

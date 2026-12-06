@@ -1,0 +1,161 @@
+# Client acquisition skill bundle
+
+A portable Agent Skills bundle plus a local command-line runtime for running a
+client-acquisition pipeline from an agent that supports skills.
+
+The agent supplies reasoning and whatever search or browser capability its host
+provides. The bundle supplies the workflow, deterministic local state in SQLite,
+provenance, scoring with evidence, approval gates and exports.
+
+**Status: M1.** Discovery, enrichment, scoring and approval-gated outreach work.
+Inbox processing, qualification, meetings and proposals are M2/M3 and are not
+in this tree.
+
+## What it does not claim
+
+- **Format-portable, not host-verified.** The skills follow the open Agent
+  Skills format. This machine has no way to run Claude Code, Codex, Gemini CLI,
+  Copilot or Cursor end to end, so host activation is untested. `acq doctor`
+  reports `host_support: unverified` and always will until a host passes.
+- **No autonomous sending.** Every send needs an approval bound to the draft's
+  exact content. Editing the draft voids it.
+- **`.eml` is not delivery.** The default adapter writes a file. Only a mail
+  adapter can be enforced by the runtime, and M1 ships none.
+- **No Google Maps adapter.** Building a durable, exportable prospect database
+  from Places content conflicts with Google's terms. The absence is the control.
+
+## Requirements
+
+- Python 3.11 or newer (`requires-python = ">=3.11"`; only 3.13 and 3.14 were
+  available for testing here)
+- A local filesystem for the workspace
+- An agent host that can run shell commands
+
+No third-party Python packages. No API key. No server, daemon or telemetry.
+
+## Install
+
+```bash
+python install.py --host claude-code --scope user --dry-run   # show the path
+python install.py --host codex --scope project                # symlinks
+python install.py --host gemini --scope user --copy           # independent copies
+```
+
+There is no universal skills directory; each host reads a different one:
+
+| host | user scope | project scope |
+|---|---|---|
+| `claude-code` | `~/.claude/skills` | `.claude/skills` |
+| `codex` | `~/.agents/skills` | `.agents/skills` |
+| `gemini` | `~/.gemini/skills` | `.gemini/skills` |
+| `copilot` | `~/.copilot/skills` | `.github/skills` |
+| `cursor` | `~/.cursor/skills` | `.cursor/skills` |
+
+`--host auto` picks the first host directory that exists and prints the manual
+paths when none does. `uninstall.py --host … --scope …` removes only the paths
+recorded in the installer manifest.
+
+## Quickstart
+
+```bash
+acq doctor --json
+acq init
+acq campaign create --niche "dental clinic" --location "Cebu City" \
+  --jurisdiction PH --sender-identity "Dana of Studio North" \
+  --sender-address "12 Gorordo Ave, Cebu City" --opt-out "reply STOP" \
+  --retention "24 months" --follow-up-limit 2 --json
+
+acq leads import-csv --campaign cmp_… ./candidates.csv --json
+acq leads score --campaign cmp_… --json
+acq outreach draft-record --opportunity opp_… --contact con_… \
+  --subject "Booking patients after hours" --body-file ./draft.md --json
+acq outreach approve --draft drf_… --by "Dana" --json
+acq outreach send --draft drf_… --dry-run --json
+acq export --campaign cmp_… --json
+```
+
+The workspace lives in `ACQ_HOME`, otherwise
+`~/Library/Application Support/client-acquisition` (macOS),
+`%LOCALAPPDATA%\client-acquisition` (Windows), or
+`${XDG_DATA_HOME:-~/.local/share}/client-acquisition` (Linux). The database file
+is created `0600`.
+
+## Commands
+
+```
+doctor  init  status  migrate  backup  restore  export  audit
+campaign create|list|show
+leads add|import-csv|import-json|list|dedupe|score
+research add
+contact add
+outreach draft-record|approve|send|reconcile
+suppress
+```
+
+Every command accepts `--json`. In JSON mode exactly one object goes to stdout,
+including errors; diagnostics go to stderr.
+
+Exit codes: `0` ok, `2` usage, `3` precondition or compliance denied, `4` not
+found, `5` needs review or reconcile, `6` conflict.
+
+## How state stays honest
+
+- **Approval is content-bound.** An approval stores the draft hash. `send`
+  recomputes it; an edit means no approval.
+- **The send claim is committed before the adapter runs.** A transaction writes
+  a `QUEUED` message and claims the idempotency key, commits, then the adapter is
+  called outside the transaction. The result lands in a second transaction;
+  a crash in between leaves `UNKNOWN`, which only `outreach reconcile` can
+  resolve, with a human note.
+- **Suppression is checked at claim time**, inside the transaction, so an opt-out
+  written by another process still blocks.
+- **Deduplication matches before inserting**: domain, phone, provider id,
+  name+address, then fuzzy similarity at 0.86 into a review queue. Never merged
+  automatically.
+- **Scores separate fit from confidence.** Each component reports the evidence
+  ids behind it; a hypothesis cannot contribute.
+- **Concurrency assumption:** one local filesystem, one user, ad-hoc concurrent
+  invocations. SQLite WAL allows one writer; writes are short and hold no network
+  I/O. Do not put the workspace on a network share.
+
+## Configuration
+
+`config.json` in the workspace. Defaults:
+
+| key | default |
+|---|---|
+| `send_policy` | `require_explicit_approval` |
+| `allow_guessed_contacts` | `false` |
+| `max_followups` | `2` |
+| `followup_delay_hours` | `72` |
+| `google_maps_enabled` | `false` (no adapter exists) |
+| `telemetry` | `false` |
+| `compliance_mode` | `block_if_jurisdiction_unknown` |
+| `email_send_adapter` | `filesystem` |
+| `email_read_adapter` | `none` |
+
+## Tests
+
+```bash
+python3.13 -m unittest discover -s tests -t tests
+```
+
+Coverage: CLI contract and exit codes, workspace init and idempotency,
+backup/restore with checksum, dedupe both arms, scoring with evidence,
+suppression, the send guard (unapproved, edited-after-approval, suppressed,
+inferred contact, missing jurisdiction, idempotency replay, adapter failure and
+reconcile), migration rollback, export headers, installer host map, skill
+frontmatter lint.
+
+## Roadmap
+
+- **M2**: IMAP inbox sync, reply classification (including RFC 3834
+  auto-submitted messages), follow-up jobs with atomic claim, opportunity state
+  machine through `QUALIFIED`, sent-history import, `sales-qualification` skill.
+- **M3**: `.ics` meetings, versioned proposals, won/lost, optional REST adapters
+  (Gmail, Microsoft Graph, Google Calendar), `proposal-close` skill.
+
+## Licence
+
+MIT. See `LICENSE`. The product design rationale is in `docs/PRD.md`; the two
+structural decisions are recorded in `docs/adr/`.
