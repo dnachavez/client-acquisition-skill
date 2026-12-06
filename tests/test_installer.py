@@ -14,6 +14,11 @@ def quiet(function, *args):
         return function(*args)
 
 
+SKILL_COUNT = len(
+    [path for path in installer.SKILLS.iterdir() if (path / "SKILL.md").is_file()]
+)
+
+
 class InstallerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -67,7 +72,7 @@ class InstallerTests(unittest.TestCase):
         report = json.loads(buffer.getvalue())
         self.assertEqual(report["destination"], str(self.dest))
         self.assertIn("client-acquisition", report["skills"])
-        self.assertEqual(len(report["skills"]), 4)
+        self.assertEqual(len(report["skills"]), SKILL_COUNT)
 
     def test_symlink_install_then_uninstall_removes_only_manifest_entries(self):
         code = quiet(
@@ -77,7 +82,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue((self.dest / "client-acquisition" / "SKILL.md").exists())
         manifest = json.loads((self.dest / installer.MANIFEST_NAME).read_text())
-        self.assertEqual(len(manifest["entries"]), 4)
+        self.assertEqual(len(manifest["entries"]), SKILL_COUNT)
 
         bystander = self.dest / "user-skill"
         bystander.mkdir()

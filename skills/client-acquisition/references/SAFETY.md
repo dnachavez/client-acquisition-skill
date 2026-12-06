@@ -29,7 +29,7 @@ analysis.
   draft voids it; ask again.
 - Never record approval on the user's behalf. Ask, wait, then run the command.
 - A `.eml` file in the outbox is not a sent email. Only SMTP-style adapters
-  let the runtime control delivery, and M1 ships none.
+  let the runtime control delivery, and the bundle ships none.
 
 ## Suppression
 

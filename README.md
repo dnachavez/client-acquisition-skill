@@ -7,9 +7,9 @@ The agent supplies reasoning and whatever search or browser capability its host
 provides. The bundle supplies the workflow, deterministic local state in SQLite,
 provenance, scoring with evidence, approval gates and exports.
 
-**Status: M1.** Discovery, enrichment, scoring and approval-gated outreach work.
-Inbox processing, qualification, meetings and proposals are M2/M3 and are not
-in this tree.
+**Status: M2.** Discovery, enrichment, scoring, approval-gated outreach, inbox
+sync, reply classification, follow-up scheduling and qualification work.
+Meetings and proposals are M3 and are not in this tree.
 
 ## What it does not claim
 
@@ -20,7 +20,12 @@ in this tree.
 - **No autonomous sending.** Every send needs an approval bound to the draft's
   exact content. Editing the draft voids it.
 - **`.eml` is not delivery.** The default adapter writes a file. Only a mail
-  adapter can be enforced by the runtime, and M1 ships none.
+  adapter can be enforced by the runtime, and M2 still ships none.
+- **`inbox sync` reads a file, not a mailbox.** It takes an mbox export and
+  never opens a socket. A reply that never reached that export does not exist
+  to the runtime.
+- **A classification is a judgment.** The runtime can reject one that the mail
+  headers contradict; it cannot check whether the prospect actually meant it.
 - **No Google Maps adapter.** Building a durable, exportable prospect database
   from Places content conflicts with Google's terms. The absence is the control.
 
@@ -72,6 +77,11 @@ acq outreach draft-record --opportunity opp_… --contact con_… \
 acq outreach approve --draft drf_… --by "Dana" --json
 acq outreach send --draft drf_… --dry-run --json
 acq export --campaign cmp_… --json
+
+acq inbox sync --mbox ./Received.mbox --campaign cmp_… --json
+acq replies list --unclassified --json
+acq followups create --opportunity opp_… --delay-hours 72 --json
+acq jobs run --json
 ```
 
 The workspace lives in `ACQ_HOME`, otherwise
@@ -85,10 +95,15 @@ is created `0600`.
 ```
 doctor  init  status  migrate  backup  restore  export  audit
 campaign create|list|show
-leads add|import-csv|import-json|list|dedupe|score
+leads add|import-csv|import-json|import-sent-history|list|dedupe|score
 research add
 contact add
 outreach draft-record|approve|send|reconcile
+inbox sync
+replies list|classify
+followups create|due
+jobs due|run
+opportunities show|transition
 suppress
 ```
 
@@ -114,6 +129,19 @@ found, `5` needs review or reconcile, `6` conflict.
   automatically.
 - **Scores separate fit from confidence.** Each component reports the evidence
   ids behind it; a hypothesis cannot contribute.
+- **Inbound mail is stored before it is classified.** Every message the mbox
+  produced lands in `inbox_messages` with its reason when it matched nothing;
+  the `replies` row appears only once a thread or a sender matches. Adding the
+  missing contact and syncing again threads the stored message.
+- **Machine mail cannot be mistaken for a person.** An `Auto-Submitted` reply
+  stays `auto_submitted`, cannot move a stage, cannot cancel a follow-up, and
+  cannot be classified as interest. A `4.x` delay notice is not a bounce.
+- **A reply cancels the follow-up.** Human replies cancel pending follow-ups and
+  their reminder jobs in the same transaction that records the reply.
+- **Jobs are claimed with a lease.** One `UPDATE` with a rowcount check decides
+  the winner; a crash leaves the row `running` until `lease_until`, and the next
+  run reclaims it. Handlers are idempotent because of that. There is no daemon:
+  nothing runs until `acq jobs run`.
 - **Concurrency assumption:** one local filesystem, one user, ad-hoc concurrent
   invocations. SQLite WAL allows one writer; writes are short and hold no network
   I/O. Do not put the workspace on a network share.
@@ -132,7 +160,7 @@ found, `5` needs review or reconcile, `6` conflict.
 | `telemetry` | `false` |
 | `compliance_mode` | `block_if_jurisdiction_unknown` |
 | `email_send_adapter` | `filesystem` |
-| `email_read_adapter` | `none` |
+| `email_read_adapter` | `mbox` |
 
 ## Tests
 
@@ -144,18 +172,21 @@ Coverage: CLI contract and exit codes, workspace init and idempotency,
 backup/restore with checksum, dedupe both arms, scoring with evidence,
 suppression, the send guard (unapproved, edited-after-approval, suppressed,
 inferred contact, missing jurisdiction, idempotency replay, adapter failure and
-reconcile), migration rollback, export headers, installer host map, skill
-frontmatter lint.
+reconcile), inbox sync (threading, auto-replies, permanent versus transient
+bounces, dedupe, unmatched mail, re-matching), reply classification guards,
+follow-up limits and cancellation, job claim and lease reclaim, sent-history
+import, opportunity transitions, migration rollback, export headers, installer
+host map, skill frontmatter lint.
 
 ## Roadmap
 
-- **M2**: IMAP inbox sync, reply classification (including RFC 3834
-  auto-submitted messages), follow-up jobs with atomic claim, opportunity state
-  machine through `QUALIFIED`, sent-history import, `sales-qualification` skill.
 - **M3**: `.ics` meetings, versioned proposals, won/lost, optional REST adapters
   (Gmail, Microsoft Graph, Google Calendar), `proposal-close` skill.
 
+M2 read mail from an mbox export. A live IMAP or Gmail adapter is not in this
+tree; when it arrives it belongs behind the same `inbox sync` seam.
+
 ## Licence
 
-MIT. See `LICENSE`. The product design rationale is in `docs/PRD.md`; the two
+MIT. See `LICENSE`. The product design rationale is in `docs/PRD.md`; the
 structural decisions are recorded in `docs/adr/`.

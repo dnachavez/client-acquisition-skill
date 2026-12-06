@@ -16,7 +16,23 @@ from types import SimpleNamespace
 
 from . import __version__
 from . import adapters as adapter_registry
-from . import audit, config, db, export, importers, jsonio, migrations, models, suppressions
+from . import (
+    audit,
+    config,
+    db,
+    export,
+    followups,
+    history,
+    importers,
+    inbox,
+    jobs,
+    jsonio,
+    migrations,
+    models,
+    replies,
+    state_machine,
+    suppressions,
+)
 from .errors import AcqError, Conflict, NotFound, PreconditionDenied, UsageError
 
 NEEDS_DB = {
@@ -30,6 +46,11 @@ NEEDS_DB = {
     "research",
     "contact",
     "outreach",
+    "inbox",
+    "replies",
+    "followups",
+    "jobs",
+    "opportunities",
     "suppress",
 }
 
@@ -121,6 +142,14 @@ def build_parser():
     import_json.add_argument("--source-url")
     import_json.add_argument("--idempotency-key")
 
+    import_sent = leads_sub.add_parser(
+        "import-sent-history", parents=[common], help="import a sent mbox into the pipeline"
+    )
+    import_sent.add_argument("--campaign", required=True)
+    import_sent.add_argument("--mbox", required=True)
+    import_sent.add_argument("--limit", type=int)
+    import_sent.add_argument("--idempotency-key")
+
     list_cmd = leads_sub.add_parser("list", parents=[common], help="list leads for a campaign")
     list_cmd.add_argument("--campaign", required=True)
     list_cmd.add_argument("--stage")
@@ -191,6 +220,80 @@ def build_parser():
     reconcile.add_argument("--message")
     reconcile.add_argument("--outcome", choices=["accepted", "failed"])
     reconcile.add_argument("--note")
+
+    inbox_cmd = subparsers.add_parser("inbox", parents=[common], help="read a mailbox for replies")
+    inbox_sub = inbox_cmd.add_subparsers(dest="action", required=True)
+    inbox_sync = inbox_sub.add_parser("sync", parents=[common], help="ingest an mbox file")
+    inbox_sync.add_argument("--mbox", required=True, help="path to an mbox file of received mail")
+    inbox_sync.add_argument("--campaign", help="only accept replies for this campaign")
+
+    replies_cmd = subparsers.add_parser(
+        "replies", parents=[common], help="replies and their classification"
+    )
+    replies_sub = replies_cmd.add_subparsers(dest="action", required=True)
+    replies_list = replies_sub.add_parser("list", parents=[common], help="list replies")
+    replies_list.add_argument("--campaign")
+    replies_list.add_argument("--opportunity")
+    replies_list.add_argument("--classification", choices=replies.CLASSIFICATIONS)
+    replies_list.add_argument("--unclassified", action="store_true")
+    replies_list.add_argument(
+        "--unmatched", action="store_true", help="also list mail that matched no opportunity"
+    )
+    replies_list.add_argument("--limit", type=int, default=50)
+    classify = replies_sub.add_parser(
+        "classify", parents=[common], help="record what one reply means"
+    )
+    classify.add_argument("--reply", required=True)
+    classify.add_argument(
+        "--class", dest="classification", required=True, choices=replies.CLASSIFICATIONS
+    )
+    classify.add_argument("--note")
+    classify.add_argument("--confidence", type=float)
+    classify.add_argument("--reclassify", action="store_true")
+
+    followups_cmd = subparsers.add_parser(
+        "followups", parents=[common], help="follow-up schedule"
+    )
+    followups_sub = followups_cmd.add_subparsers(dest="action", required=True)
+    followup_create = followups_sub.add_parser(
+        "create", parents=[common], help="schedule a follow-up"
+    )
+    followup_create.add_argument("--opportunity", required=True)
+    followup_create.add_argument("--draft", help="link the follow-up message early")
+    followup_create.add_argument("--delay-hours", type=float)
+    followup_create.add_argument("--due-at", help="explicit ISO 8601 due time")
+    followup_due = followups_sub.add_parser(
+        "due", parents=[common], help="follow-ups that are due"
+    )
+    followup_due.add_argument("--campaign")
+    followup_due.add_argument(
+        "--all", action="store_true", help="include follow-ups that are not due yet"
+    )
+    followup_due.add_argument("--limit", type=int, default=50)
+
+    jobs_cmd = subparsers.add_parser("jobs", parents=[common], help="scheduled work")
+    jobs_sub = jobs_cmd.add_subparsers(dest="action", required=True)
+    jobs_sub.add_parser("due", parents=[common], help="list due and stalled jobs")
+    jobs_run = jobs_sub.add_parser("run", parents=[common], help="run due jobs")
+    jobs_run.add_argument("--limit", type=int, default=10)
+    jobs_run.add_argument("--type")
+    jobs_run.add_argument("--dry-run", action="store_true")
+
+    opportunities = subparsers.add_parser(
+        "opportunities", parents=[common], help="opportunity detail and stages"
+    )
+    opportunities_sub = opportunities.add_subparsers(dest="action", required=True)
+    opportunity_show = opportunities_sub.add_parser(
+        "show", parents=[common], help="everything known about one opportunity"
+    )
+    opportunity_show.add_argument("--id", required=True)
+    opportunity_transition = opportunities_sub.add_parser(
+        "transition", parents=[common], help="move an opportunity stage"
+    )
+    opportunity_transition.add_argument("--id", required=True)
+    opportunity_transition.add_argument("--stage", required=True, choices=state_machine.STAGES)
+    opportunity_transition.add_argument("--reason")
+    opportunity_transition.add_argument("--evidence", action="append", default=[])
 
     suppress = subparsers.add_parser("suppress", parents=[common], help="add a suppression")
     suppress.add_argument("--destination", required=True)
@@ -298,7 +401,7 @@ def cmd_doctor(ctx):
             "network": "host-dependent",
             "host_support": "unverified",
             "email_send": sorted(registered),
-            "email_read": [],
+            "email_read": list(inbox.READ_ADAPTERS),
             "calendar": [],
             "adapters": {
                 name: {"registered": True, "network": getattr(cls, "requires_network", False)}
@@ -362,6 +465,21 @@ def cmd_status(ctx):
             "SELECT COUNT(*) AS n FROM messages WHERE status IN ('QUEUED', 'UNKNOWN')"
         ).fetchone()["n"],
         "suppressions": conn.execute("SELECT COUNT(*) AS n FROM suppressions").fetchone()["n"],
+        "replies_unclassified": conn.execute(
+            "SELECT COUNT(*) AS n FROM replies WHERE classification IS NULL"
+        ).fetchone()["n"],
+        "inbox_unmatched": conn.execute(
+            "SELECT COUNT(*) AS n FROM inbox_messages WHERE reply_id IS NULL"
+        ).fetchone()["n"],
+        "followups_due": conn.execute(
+            "SELECT COUNT(*) AS n FROM followups WHERE status IN ('pending', 'ready')"
+            " AND due_at <= ?",
+            (models.now_iso(),),
+        ).fetchone()["n"],
+        "jobs_due": conn.execute(
+            "SELECT COUNT(*) AS n FROM jobs WHERE status = 'pending' AND due_at <= ?",
+            (models.now_iso(),),
+        ).fetchone()["n"],
         "last_audit": (dict(last) if last else None),
     }
 
@@ -511,6 +629,22 @@ def cmd_leads(ctx):
                 lambda: _import_records(ctx, records),
             )
         return result
+
+    if action == "import-sent-history":
+        campaign = models.fetch(conn, "campaigns", ctx.args.campaign, "campaign", field="--campaign")
+        fingerprint = jsonio.sha256_text(
+            json.dumps({"mbox": ctx.args.mbox, "campaign": campaign["id"]}, sort_keys=True)
+        )
+        with db.transaction(conn):
+            return _idempotent(
+                conn,
+                ctx.args.idempotency_key,
+                "leads.import-sent-history",
+                fingerprint,
+                lambda: history.import_sent(
+                    conn, ctx.args.mbox, campaign, limit=ctx.args.limit
+                ),
+            )
 
     if action == "list":
         campaign = models.fetch(conn, "campaigns", ctx.args.campaign, "campaign", field="--campaign")
@@ -748,6 +882,116 @@ def cmd_outreach(ctx):
     raise UsageError("unknown outreach action")
 
 
+def cmd_inbox(ctx):
+    campaign = None
+    if ctx.args.campaign:
+        campaign = models.fetch(
+            ctx.conn, "campaigns", ctx.args.campaign, "campaign", field="--campaign"
+        )
+    with db.transaction(ctx.conn):
+        return inbox.sync(ctx.conn, ctx.args.mbox, ctx.ws.root, campaign=campaign)
+
+
+def cmd_replies(ctx):
+    conn = ctx.conn
+    if ctx.args.action == "classify":
+        with db.transaction(conn):
+            result = replies.classify(
+                conn,
+                ctx.args.reply,
+                ctx.args.classification,
+                note=ctx.args.note,
+                confidence=ctx.args.confidence,
+                reclassify=ctx.args.reclassify,
+            )
+        return {"ok": True, **result}
+
+    campaign_id = None
+    if ctx.args.campaign:
+        campaign_id = models.fetch(
+            conn, "campaigns", ctx.args.campaign, "campaign", field="--campaign"
+        )["id"]
+    if ctx.args.opportunity:
+        models.fetch(conn, "opportunities", ctx.args.opportunity, "opportunity", field="--opportunity")
+    result = replies.listing(
+        conn,
+        campaign_id=campaign_id,
+        opportunity_id=ctx.args.opportunity,
+        classification=ctx.args.classification,
+        unclassified=ctx.args.unclassified,
+        include_unmatched=ctx.args.unmatched,
+        limit=ctx.args.limit,
+    )
+    return {"ok": True, **result}
+
+
+def cmd_followups(ctx):
+    conn = ctx.conn
+    if ctx.args.action == "create":
+        with db.transaction(conn):
+            followup = followups.create(
+                conn,
+                ctx.args.opportunity,
+                draft_id=ctx.args.draft,
+                delay_hours=ctx.args.delay_hours,
+                due_at=ctx.args.due_at,
+                config=ctx.config,
+            )
+        return {"ok": True, "followup": followup}
+
+    campaign_id = None
+    if ctx.args.campaign:
+        campaign_id = models.fetch(
+            conn, "campaigns", ctx.args.campaign, "campaign", field="--campaign"
+        )["id"]
+    rows = followups.due(
+        conn,
+        campaign_id=campaign_id,
+        include_future=ctx.args.all,
+        limit=ctx.args.limit,
+    )
+    return {"ok": True, "count": len(rows), "followups": rows}
+
+
+def cmd_jobs(ctx):
+    if ctx.args.action == "due":
+        return {"ok": True, **jobs.due(ctx.conn)}
+    return jobs.run(
+        ctx.conn,
+        limit=ctx.args.limit,
+        job_type=ctx.args.type,
+        dry_run=ctx.args.dry_run,
+        config=ctx.config,
+    )
+
+
+def cmd_opportunities(ctx):
+    conn = ctx.conn
+    if ctx.args.action == "show":
+        return {"ok": True, **models.opportunity_detail(conn, ctx.args.id)}
+
+    opportunity = models.fetch(conn, "opportunities", ctx.args.id, "opportunity", field="--id")
+    for evidence_id in ctx.args.evidence:
+        row = conn.execute(
+            "SELECT id FROM business_evidence WHERE id = ? AND business_id = ?",
+            (evidence_id, opportunity["business_id"]),
+        ).fetchone()
+        if row is None:
+            raise NotFound(
+                f"evidence {evidence_id} does not belong to this business",
+                field="--evidence",
+            )
+    with db.transaction(conn):
+        stage = state_machine.transition(
+            conn,
+            opportunity["id"],
+            ctx.args.stage,
+            reason=ctx.args.reason,
+            evidence_ids=ctx.args.evidence or None,
+        )
+    return {"ok": True, "opportunity_id": opportunity["id"], "stage": stage}
+
+
 def cmd_suppress(ctx):
     with db.transaction(ctx.conn):
         result = suppressions.add(
@@ -774,6 +1018,11 @@ HANDLERS = {
     "research": cmd_research,
     "contact": cmd_contact,
     "outreach": cmd_outreach,
+    "inbox": cmd_inbox,
+    "replies": cmd_replies,
+    "followups": cmd_followups,
+    "jobs": cmd_jobs,
+    "opportunities": cmd_opportunities,
     "suppress": cmd_suppress,
 }
 

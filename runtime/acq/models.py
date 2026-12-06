@@ -778,6 +778,68 @@ def finalize_send(conn, message_id, idempotency_key, result, actor="cli"):
     return outcome
 
 
+def opportunity_detail(conn, opportunity_id):
+    opportunity = fetch(conn, "opportunities", opportunity_id, "opportunity")
+    business = fetch(conn, "businesses", opportunity["business_id"], "business")
+    campaign = fetch(conn, "campaigns", opportunity["campaign_id"], "campaign")
+    score = conn.execute(
+        "SELECT score, confidence, components_json, computed_at FROM lead_scores"
+        " WHERE business_id = ? AND campaign_id = ?",
+        (business["id"], campaign["id"]),
+    ).fetchone()
+    return {
+        "opportunity": as_dict(opportunity),
+        "business": as_dict(business),
+        "campaign": {
+            key: campaign[key]
+            for key in ("id", "name", "niche", "location_query", "follow_up_limit", "status")
+        },
+        "score": as_dict(score),
+        "contacts": [
+            dict(row)
+            for row in conn.execute(
+                "SELECT id, name, role, email, verification_status FROM contacts"
+                " WHERE business_id = ? ORDER BY created_at",
+                (business["id"],),
+            ).fetchall()
+        ],
+        "drafts": [
+            dict(row)
+            for row in conn.execute(
+                "SELECT id, subject, body_hash, created_at, updated_at FROM message_drafts"
+                " WHERE opportunity_id = ? ORDER BY created_at",
+                (opportunity["id"],),
+            ).fetchall()
+        ],
+        "messages": [
+            dict(row)
+            for row in conn.execute(
+                "SELECT id, subject, status, provider_id, queued_at, resolved_at FROM messages"
+                " WHERE opportunity_id = ? ORDER BY created_at",
+                (opportunity["id"],),
+            ).fetchall()
+        ],
+        "replies": [
+            dict(row)
+            for row in conn.execute(
+                "SELECT r.id, r.classification, r.confidence, r.auto_submitted,"
+                " r.delivery_status, r.created_at, i.from_email, i.subject"
+                " FROM replies r LEFT JOIN inbox_messages i ON i.reply_id = r.id"
+                " WHERE r.opportunity_id = ? ORDER BY r.created_at",
+                (opportunity["id"],),
+            ).fetchall()
+        ],
+        "followups": [
+            dict(row)
+            for row in conn.execute(
+                "SELECT id, draft_id, due_at, sequence_index, status FROM followups"
+                " WHERE opportunity_id = ? ORDER BY sequence_index",
+                (opportunity["id"],),
+            ).fetchall()
+        ],
+    }
+
+
 def recalc_scores(conn, campaign):
     businesses = conn.execute(
         "SELECT b.* FROM businesses b JOIN opportunities o ON o.business_id = b.id"

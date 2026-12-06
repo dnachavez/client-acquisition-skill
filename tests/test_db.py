@@ -4,6 +4,8 @@ from pathlib import Path
 
 from support import campaign, connect, init, run
 
+from acq import migrations
+
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self):
@@ -16,7 +18,9 @@ class WorkspaceTests(unittest.TestCase):
     def test_init_creates_database_and_schema(self):
         result = init(Path(self.home))
         self.assertTrue(Path(result.data["db"]).exists())
-        self.assertEqual(result.data["schema_version"], 2)
+        self.assertEqual(
+            result.data["schema_version"], max(version for version, _ in migrations.discovered())
+        )
         self.assertTrue(result.data["migrations_applied"])
 
     def test_init_is_idempotent_and_keeps_data(self):

@@ -3,6 +3,9 @@
 import io
 import json
 import sys
+import mailbox
+from email.message import EmailMessage
+from email.utils import formatdate
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
@@ -151,6 +154,84 @@ def draft(home, opportunity_id, contact_id, subject="Quick question about bookin
         home,
         stdin=body,
     )
+
+
+def write_mbox(path, messages):
+    """Minimal mbox writer; each entry carries the headers a test needs."""
+    path = Path(path)
+    if path.exists():
+        path.unlink()
+    box = mailbox.mbox(str(path), create=True)
+    try:
+        for item in messages:
+            message = EmailMessage()
+            message["Date"] = item.get("date") or formatdate(localtime=False)
+            message["From"] = item["from"]
+            message["To"] = item["to"]
+            message["Subject"] = item.get("subject", "")
+            if item.get("message_id"):
+                message["Message-ID"] = item["message_id"]
+            if item.get("in_reply_to"):
+                message["In-Reply-To"] = item["in_reply_to"]
+            for key, value in (item.get("headers") or {}).items():
+                message[key] = value
+            message.set_content(item.get("body", ""))
+            box.add(message)
+        box.flush()
+    finally:
+        box.close()
+    return Path(path)
+
+
+def receive(home, campaign_id, messages, name="received.mbox"):
+    path = write_mbox(Path(home).parent / name, messages)
+    result = run(["inbox", "sync", "--mbox", str(path), "--campaign", campaign_id], home)
+    assert result.code == 0, result.out + result.err
+    return result.data
+
+
+def reply_message(
+    body="Yes, interested. Can you call this week?",
+    subject="Re: Quick question about booking",
+    from_email="hello@example-dental.test",
+    message_id="<in-1@example-dental.test>",
+    in_reply_to=None,
+    headers=None,
+):
+    return {
+        "from": from_email,
+        "to": "dana@studio.test",
+        "subject": subject,
+        "body": body,
+        "message_id": message_id,
+        "in_reply_to": in_reply_to,
+        "headers": headers or {},
+    }
+
+
+def sent_thread(home, provider_id="<out-1@studio.test>"):
+    """Approved fixture plus one accepted send that carries a real Message-ID."""
+    fixture = approved_setup(home)
+    sent = run(["outreach", "send", "--draft", fixture.draft_id, "--adapter", "spy"], home)
+    assert sent.code == 0, sent.out + sent.err
+    conn = connect(home)
+    conn.execute(
+        "UPDATE messages SET provider_id = ? WHERE id = ?",
+        (provider_id, sent.data["message_id"]),
+    )
+    conn.close()
+    fixture.message_id = sent.data["message_id"]
+    fixture.provider_id = provider_id
+    return fixture
+
+
+def force_due(home, table="followups"):
+    conn = connect(home)
+    conn.execute(
+        f"UPDATE {table} SET due_at = ? WHERE status = 'pending'",
+        ("2000-01-01T00:00:00+00:00",),
+    )
+    conn.close()
 
 
 def approved_setup(home, lead_record=None):

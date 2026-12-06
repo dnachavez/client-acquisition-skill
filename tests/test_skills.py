@@ -25,10 +25,17 @@ class SkillTests(unittest.TestCase):
     def setUp(self):
         self.skills = sorted(path for path in SKILLS.iterdir() if (path / "SKILL.md").is_file())
 
-    def test_four_m1_skills_are_present(self):
+    def test_the_skill_set_is_present(self):
         self.assertEqual(
             [path.name for path in self.skills],
-            ["client-acquisition", "lead-discovery", "lead-enrichment", "outreach"],
+            [
+                "client-acquisition",
+                "inbox-followup",
+                "lead-discovery",
+                "lead-enrichment",
+                "outreach",
+                "sales-qualification",
+            ],
         )
 
     def test_frontmatter_uses_only_canonical_fields(self):

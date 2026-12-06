@@ -1,8 +1,8 @@
 # Where each request goes
 
-M1 ships discovery, enrichment and outreach. Inbox processing, qualification and
-proposals arrive in M2 and M3; say that plainly instead of improvising commands
-that do not exist.
+Discovery, enrichment, outreach, inbox and qualification ship today. Meetings and
+proposals arrive in M3; say that plainly instead of improvising commands that do
+not exist.
 
 | Intent | Command path |
 |---|---|
@@ -22,6 +22,13 @@ that do not exist.
 | send | `acq outreach send --draft <id>` |
 | do not contact | `acq suppress --destination <email> --reason opt_out` |
 | resolve an ambiguous send | `acq outreach reconcile --list` |
+| who replied | `acq inbox sync --mbox <path> --campaign <id>` then `acq replies list` |
+| what a reply means | `acq replies classify --reply <id> --class <NAME>` |
+| mail that matched nothing | `acq replies list --unmatched` |
+| follow up next week | `acq followups create --opportunity <id> --delay-hours 168` |
+| what is due today | `acq followups due`, `acq jobs run` |
+| decide if a lead is worth a proposal | `acq opportunities show --id <id>`, then the sales-qualification skill |
+| record a qualification | `acq opportunities transition --id <id> --stage QUALIFIED --evidence <ev_id>` |
 
 ## Routing judgment
 
@@ -30,5 +37,9 @@ that do not exist.
 - "Which leads are best" is `leads score`, not a fresh search.
 - "Email the top 10" is ten drafts and one approval conversation, not one
   instruction with an implied yes.
-- "Follow up next week" needs M2. Record it as a human task and say the runtime
-  does not track follow-ups yet.
+- "Follow up next week" is `followups create` with a delay. Do not send it: the
+  follow-up still needs a draft and an approval.
+- "Who replied?" starts with a sync. Never classify a message the runtime has
+  not stored, and never report a reply that is not in the list.
+- "Is this one worth it?" is qualification, and the transition needs evidence
+  ids from the same business.

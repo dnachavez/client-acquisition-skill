@@ -11,7 +11,7 @@ compatibility: >
   .eml files and sends nothing; a mail adapter must be configured to send.
 metadata:
   bundle: client-acquisition
-  version: "0.1.0"
+  version: "0.2.0"
   stage: outreach
 ---
 
@@ -65,8 +65,8 @@ acq outreach send --draft <drf_id> --json             # commits a claim first
 
 - No invented facts, no invented rapport ("I loved your recent post" when there
   is no such post), no fake urgency, no false scarcity.
-- One ask per message. If the user wants a calendar link, say M2 does not do
-  that yet.
+- One ask per message. If the user wants a calendar link, say the runtime does
+  not book meetings yet.
 - Respect the follow-up limit on the campaign. It is enforced at send time.
 - A bounce or opt-out is a suppression, added immediately, never argued with.
 

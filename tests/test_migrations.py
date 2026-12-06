@@ -25,6 +25,9 @@ class MigrationTests(unittest.TestCase):
 
     def test_failed_migration_rolls_back_and_keeps_previous_version(self):
         init(self.home)
+        conn = connect(self.home)
+        baseline = db.schema_version(conn)
+        conn.close()
         bad = Path(self.tmp.name) / "0099_broken.sql"
         bad.write_text("CREATE TABLE half_done (id TEXT);\nTHIS IS NOT SQL;\n", encoding="utf-8")
         real = migrations.discovered
@@ -40,7 +43,7 @@ class MigrationTests(unittest.TestCase):
                 "SELECT name FROM sqlite_master WHERE name = 'half_done'"
             ).fetchone()
             conn.close()
-        self.assertEqual(version, 2)
+        self.assertEqual(version, baseline)
         self.assertIsNone(table)
 
     def test_backup_is_taken_before_applying_pending_migrations(self):

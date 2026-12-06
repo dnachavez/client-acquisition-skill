@@ -38,6 +38,7 @@ threads ("Re: our conversation").
 
 ## Follow-ups
 
-M2 adds follow-up drafts. Until then, say the runtime does not schedule them and
-record the intent as a human task. Do not send a second message by re-approving
-the first draft with new text — that is a new draft and needs its own approval.
+`followups create` schedules the reminder; the follow-up message is still a new
+draft with its own approval. A due follow-up is a prompt to write one. Do not
+send a second message by re-approving the first draft with new text — that is a
+new draft and needs its own approval.

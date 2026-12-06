@@ -11,7 +11,7 @@ compatibility: >
   the host's browser or fetch capability.
 metadata:
   bundle: client-acquisition
-  version: "0.1.0"
+  version: "0.2.0"
   stage: enrichment
 ---
 

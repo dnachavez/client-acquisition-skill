@@ -13,7 +13,7 @@ compatibility: >
   browser capability the host provides.
 metadata:
   bundle: client-acquisition
-  version: "0.1.0"
+  version: "0.2.0"
   stage: orchestrator
 ---
 
@@ -43,6 +43,9 @@ acq doctor --json
 | "draft emails" | outreach skill |
 | "send these" | outreach skill, approval first |
 | "where does this stand" | `acq status --json`, `acq leads list --campaign <id>` |
+| "who replied / check the inbox" | inbox-followup skill: `acq inbox sync`, `acq replies list` |
+| "who should I follow up with" | inbox-followup skill: `acq followups due`, `acq jobs run` |
+| "is this lead worth a proposal" | sales-qualification skill: `acq opportunities show`, then transition |
 
 Read `references/ROUTING.md` for the command-per-intent mapping and
 `references/SAFETY.md` before touching any prospect page or email text.
@@ -68,6 +71,8 @@ warning to ignore.
 4. Draft and record: `acq outreach draft-record ... --json`.
 5. Ask the user to approve that exact draft, then `acq outreach approve`.
 6. `acq outreach send --dry-run` first, then send.
+7. Sync the inbox, then classify each reply by what it says (inbox-followup).
+8. Qualify only with evidence, then record the transition (sales-qualification).
 
 ## Rules
 
@@ -81,3 +86,7 @@ warning to ignore.
 - Exit code 6 on an idempotency key means the key was reused for different
   content. Use a new key per intended send.
 - An `UNKNOWN` send is resolved by the human, not by a retry.
+- A reply is state, not conversation: sync it, then classify it. An auto-reply
+  never counts as an answer.
+- A follow-up is a new send with its own approval. A fired job is a prompt to
+  write one, not permission to send it.
