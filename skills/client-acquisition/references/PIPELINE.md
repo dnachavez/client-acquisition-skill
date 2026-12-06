@@ -15,9 +15,10 @@
 | `INTERESTED` | `replies classify --class POSITIVE_INTEREST` |
 | `NOT_INTERESTED` | `replies classify --class NOT_INTERESTED` |
 | `QUALIFIED` | `opportunities transition --stage QUALIFIED --evidence <ev_id>` |
-
-`MEETING_BOOKED`, `PROPOSAL_DRAFT`, `PROPOSAL_SENT`, `WON` and `LOST` arrive with
-M3. Do not set them by hand.
+| `MEETING_BOOKED` | `meetings create --evidence <ev_id>` |
+| `PROPOSAL_DRAFT` | `proposals create`, or `proposals revise` after a send |
+| `PROPOSAL_SENT` | `proposals mark-sent --message <msg_id>` |
+| `WON`, `LOST` | `opportunities win|lose --evidence <ev_id>` |
 
 ## Reading the state
 

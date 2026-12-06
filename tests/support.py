@@ -234,6 +234,67 @@ def force_due(home, table="followups"):
     conn.close()
 
 
+def qualified(home):
+    """An accepted send, an interested reply, and a QUALIFIED transition."""
+    fixture = sent_thread(home)
+    data = receive(
+        home,
+        fixture.campaign["id"],
+        [reply_message(in_reply_to=fixture.provider_id)],
+    )
+    classified = run(
+        ["replies", "classify", "--reply", data["replies"][0], "--class", "POSITIVE_INTEREST"],
+        home,
+    )
+    assert classified.code == 0, classified.out + classified.err
+    conn = connect(home)
+    evidence_id = conn.execute("SELECT id FROM business_evidence LIMIT 1").fetchone()["id"]
+    conn.close()
+    result = run(
+        [
+            "opportunities",
+            "transition",
+            "--id",
+            fixture.opportunity_id,
+            "--stage",
+            "QUALIFIED",
+            "--reason",
+            "asked for a fixed-price proposal",
+            "--evidence",
+            evidence_id,
+        ],
+        home,
+    )
+    assert result.code == 0, result.out + result.err
+    fixture.evidence_id = evidence_id
+    return fixture
+
+
+def booked(home, **overrides):
+    fixture = qualified(home)
+    result = run(
+        [
+            "meetings",
+            "create",
+            "--opportunity",
+            fixture.opportunity_id,
+            "--start",
+            overrides.get("start", "2026-01-15T09:00:00+08:00"),
+            "--timezone",
+            overrides.get("timezone", "Asia/Manila"),
+            "--attendee",
+            overrides.get("attendee", "maria@example-dental.test"),
+            "--evidence",
+            fixture.evidence_id,
+        ],
+        home,
+    )
+    assert result.code == 0, result.out + result.err
+    fixture.meeting_id = result.data["meeting"]["id"]
+    fixture.ics_path = result.data["meeting"]["ics_path"]
+    return fixture
+
+
 def approved_setup(home, lead_record=None):
     """Workspace, campaign, lead with a verified contact, draft, approval."""
     init(home)

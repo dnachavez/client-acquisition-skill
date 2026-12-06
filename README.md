@@ -7,9 +7,10 @@ The agent supplies reasoning and whatever search or browser capability its host
 provides. The bundle supplies the workflow, deterministic local state in SQLite,
 provenance, scoring with evidence, approval gates and exports.
 
-**Status: M2.** Discovery, enrichment, scoring, approval-gated outreach, inbox
-sync, reply classification, follow-up scheduling and qualification work.
-Meetings and proposals are M3 and are not in this tree.
+**Status: M3.** Discovery, enrichment, scoring, approval-gated outreach, inbox
+sync, reply classification, follow-up scheduling, qualification, `.ics`
+meetings, versioned proposals and won/lost closes work. Live mail and calendar
+adapters are still absent by design.
 
 ## What it does not claim
 
@@ -20,7 +21,13 @@ Meetings and proposals are M3 and are not in this tree.
 - **No autonomous sending.** Every send needs an approval bound to the draft's
   exact content. Editing the draft voids it.
 - **`.eml` is not delivery.** The default adapter writes a file. Only a mail
-  adapter can be enforced by the runtime, and M2 still ships none.
+  adapter can be enforced by the runtime, and the bundle still ships none.
+- **`meetings create` writes an `.ics` file, not a calendar event.** Nothing
+  talks to Google Calendar or Microsoft Graph; whoever holds the file invites
+  the client. Times are emitted in UTC.
+- **A proposal is only as sent as its message.** `mark-sent` needs an accepted
+  outbound message or a live approval, so a proposal emailed by hand stays a
+  draft until the send is recorded the same way outreach records one.
 - **`inbox sync` reads a file, not a mailbox.** It takes an mbox export and
   never opens a socket. A reply that never reached that export does not exist
   to the runtime.
@@ -82,6 +89,13 @@ acq inbox sync --mbox ./Received.mbox --campaign cmp_… --json
 acq replies list --unclassified --json
 acq followups create --opportunity opp_… --delay-hours 72 --json
 acq jobs run --json
+
+acq meetings create --opportunity opp_… --start 2026-01-15T09:00:00+08:00 \
+  --timezone Asia/Manila --evidence ev_… --json
+acq proposals create --opportunity opp_… --file ./proposal.md \
+  --amount 45000 --terms "50% on signature" --json
+acq proposals mark-sent --proposal prp_… --message msg_… --json
+acq opportunities win --id opp_… --value 45000 --evidence ev_… --json
 ```
 
 The workspace lives in `ACQ_HOME`, otherwise
@@ -103,7 +117,9 @@ inbox sync
 replies list|classify
 followups create|due
 jobs due|run
-opportunities show|transition
+opportunities show|transition|win|lose
+meetings create|list|cancel
+proposals create|revise|mark-sent|list
 suppress
 ```
 
@@ -138,6 +154,11 @@ found, `5` needs review or reconcile, `6` conflict.
   cannot be classified as interest. A `4.x` delay notice is not a bounce.
 - **A reply cancels the follow-up.** Human replies cancel pending follow-ups and
   their reminder jobs in the same transaction that records the reply.
+- **A proposal version is never overwritten.** `revise` writes the next file and
+  marks the previous row `superseded`, so the version a client received and the
+  approval behind it stay readable.
+- **A meeting is a local record.** The `.ics` is rendered from the row in UTC;
+  cancelling keeps both the row and the file for the audit trail.
 - **Jobs are claimed with a lease.** One `UPDATE` with a rowcount check decides
   the winner; a crash leaves the row `running` until `lease_until`, and the next
   run reclaims it. Handlers are idempotent because of that. There is no daemon:
@@ -175,16 +196,18 @@ inferred contact, missing jurisdiction, idempotency replay, adapter failure and
 reconcile), inbox sync (threading, auto-replies, permanent versus transient
 bounces, dedupe, unmatched mail, re-matching), reply classification guards,
 follow-up limits and cancellation, job claim and lease reclaim, sent-history
-import, opportunity transitions, migration rollback, export headers, installer
-host map, skill frontmatter lint.
+import, opportunity transitions, meeting `.ics` rendering and booking guards,
+proposal versioning, send proofs and won/lost closes, migration rollback,
+export headers, installer host map, skill frontmatter lint.
 
 ## Roadmap
 
-- **M3**: `.ics` meetings, versioned proposals, won/lost, optional REST adapters
-  (Gmail, Microsoft Graph, Google Calendar), `proposal-close` skill.
+- **M4**: optional REST adapters (Gmail, Microsoft Graph, Google Calendar) and
+  verification on a real agent host.
 
-M2 read mail from an mbox export. A live IMAP or Gmail adapter is not in this
-tree; when it arrives it belongs behind the same `inbox sync` seam.
+The bundle reads mail from an mbox export and writes meetings as `.ics` files.
+Live IMAP, Gmail and calendar adapters are not in this tree; when they arrive
+they belong behind the same `inbox sync` and `meetings create` seams.
 
 ## Licence
 

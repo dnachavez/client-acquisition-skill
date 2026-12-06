@@ -7,11 +7,11 @@ description: >
   prospect, or how to compare interested prospects.
 license: MIT
 compatibility: >
-  Requires the acq CLI and a workspace with a recorded reply. Meetings and
-  proposals are M3; qualification stops at a recorded stage and a short brief.
+  Requires the acq CLI and a workspace with a recorded reply. Qualification
+  stops at a recorded stage; meetings and proposals are the proposal-close skill.
 metadata:
   bundle: client-acquisition
-  version: "0.2.0"
+  version: "0.3.0"
   stage: qualification
 ---
 
@@ -77,8 +77,8 @@ brief needs a number you cannot source, leave the number out and say so.
 - Do not qualify on enthusiasm alone, and do not promise a discount, a deadline
   or a deliverable to move the stage.
 - Do not infer budget from a business's size; ask, or record it as a hypothesis.
-- Meetings and proposals are M3. When the next step is a meeting, say the
-  runtime cannot book one yet and give the user the brief instead.
+- When the next step is a meeting, record it with the proposal-close skill. The
+  brief is still what you hand to the user; the stage is what the runtime keeps.
 
 Read `references/QUALIFICATION.md` before scoring a prospect or disagreeing
 with the user about fit.

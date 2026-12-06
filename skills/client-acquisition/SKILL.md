@@ -13,7 +13,7 @@ compatibility: >
   browser capability the host provides.
 metadata:
   bundle: client-acquisition
-  version: "0.2.0"
+  version: "0.3.0"
   stage: orchestrator
 ---
 
@@ -46,6 +46,9 @@ acq doctor --json
 | "who replied / check the inbox" | inbox-followup skill: `acq inbox sync`, `acq replies list` |
 | "who should I follow up with" | inbox-followup skill: `acq followups due`, `acq jobs run` |
 | "is this lead worth a proposal" | sales-qualification skill: `acq opportunities show`, then transition |
+| "book a call with them" | proposal-close skill: `acq meetings create` |
+| "write / send / revise the proposal" | proposal-close skill: `acq proposals create`, `revise`, `mark-sent` |
+| "we won / lost this one" | proposal-close skill: `acq opportunities win` or `lose` |
 
 Read `references/ROUTING.md` for the command-per-intent mapping and
 `references/SAFETY.md` before touching any prospect page or email text.
@@ -73,6 +76,8 @@ warning to ignore.
 6. `acq outreach send --dry-run` first, then send.
 7. Sync the inbox, then classify each reply by what it says (inbox-followup).
 8. Qualify only with evidence, then record the transition (sales-qualification).
+9. Book the meeting with its `.ics`, then version the proposal (proposal-close).
+10. Record the close only when the outcome is known (proposal-close).
 
 ## Rules
 

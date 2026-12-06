@@ -11,7 +11,7 @@ compatibility: >
   host's search or browser capability; persisting them needs no network.
 metadata:
   bundle: client-acquisition
-  version: "0.2.0"
+  version: "0.3.0"
   stage: discovery
 ---
 

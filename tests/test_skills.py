@@ -34,6 +34,7 @@ class SkillTests(unittest.TestCase):
                 "lead-discovery",
                 "lead-enrichment",
                 "outreach",
+                "proposal-close",
                 "sales-qualification",
             ],
         )

@@ -29,7 +29,16 @@ DEFAULT_CONFIG = {
     "compliance_mode": "block_if_jurisdiction_unknown",
 }
 
-SUBDIRS = ("exports", "proposals", "backups", "logs", "attachments", "inbox", "locks")
+SUBDIRS = (
+    "exports",
+    "proposals",
+    "meetings",
+    "backups",
+    "logs",
+    "attachments",
+    "inbox",
+    "locks",
+)
 
 
 def workspace_root():

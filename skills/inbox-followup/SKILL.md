@@ -11,7 +11,7 @@ compatibility: >
   local files only: it never connects to a mail server and never sends.
 metadata:
   bundle: client-acquisition
-  version: "0.2.0"
+  version: "0.3.0"
   stage: inbox
 ---
 

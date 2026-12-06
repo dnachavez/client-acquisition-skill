@@ -27,8 +27,10 @@ from . import (
     inbox,
     jobs,
     jsonio,
+    meetings,
     migrations,
     models,
+    proposals,
     replies,
     state_machine,
     suppressions,
@@ -51,6 +53,8 @@ NEEDS_DB = {
     "followups",
     "jobs",
     "opportunities",
+    "meetings",
+    "proposals",
     "suppress",
 }
 
@@ -295,6 +299,75 @@ def build_parser():
     opportunity_transition.add_argument("--reason")
     opportunity_transition.add_argument("--evidence", action="append", default=[])
 
+    win = opportunities_sub.add_parser("win", parents=[common], help="close a sent proposal as won")
+    win.add_argument("--id", required=True)
+    win.add_argument("--reason")
+    win.add_argument("--value", type=float, help="final deal value to record")
+    win.add_argument("--evidence", action="append", default=[])
+
+    lose = opportunities_sub.add_parser(
+        "lose", parents=[common], help="close a sent proposal as lost"
+    )
+    lose.add_argument("--id", required=True)
+    lose.add_argument("--reason")
+    lose.add_argument("--evidence", action="append", default=[])
+
+    meetings_cmd = subparsers.add_parser("meetings", parents=[common], help="meetings and .ics files")
+    meetings_sub = meetings_cmd.add_subparsers(dest="action", required=True)
+    meeting_create = meetings_sub.add_parser(
+        "create", parents=[common], help="record a meeting and write its .ics"
+    )
+    meeting_create.add_argument("--opportunity", required=True)
+    meeting_create.add_argument(
+        "--start", required=True, help="ISO 8601, e.g. 2026-01-15T09:00:00+08:00"
+    )
+    meeting_create.add_argument("--end", help="explicit ISO 8601 end time")
+    meeting_create.add_argument("--duration-minutes", type=int, default=30)
+    meeting_create.add_argument(
+        "--timezone", help="IANA name applied to a naive time and stored with the meeting"
+    )
+    meeting_create.add_argument("--attendee", action="append", default=[])
+    meeting_create.add_argument("--title")
+    meeting_create.add_argument("--location")
+    meeting_create.add_argument("--notes")
+    meeting_create.add_argument("--evidence", action="append", default=[])
+    meeting_list = meetings_sub.add_parser("list", parents=[common], help="list meetings")
+    meeting_list.add_argument("--campaign")
+    meeting_list.add_argument("--opportunity")
+    meeting_list.add_argument("--limit", type=int, default=50)
+    meeting_cancel = meetings_sub.add_parser("cancel", parents=[common], help="cancel a meeting")
+    meeting_cancel.add_argument("--meeting", required=True)
+    meeting_cancel.add_argument("--reason")
+
+    proposals_cmd = subparsers.add_parser(
+        "proposals", parents=[common], help="versioned proposals"
+    )
+    proposals_sub = proposals_cmd.add_subparsers(dest="action", required=True)
+    proposal_create = proposals_sub.add_parser(
+        "create", parents=[common], help="record the first version of a proposal"
+    )
+    proposal_create.add_argument("--opportunity", required=True)
+    proposal_create.add_argument("--file", required=True, help="proposal body, or - for stdin")
+    proposal_create.add_argument("--amount", type=float)
+    proposal_create.add_argument("--terms", dest="terms_summary")
+    proposal_revise = proposals_sub.add_parser(
+        "revise", parents=[common], help="record a new version and supersede the old one"
+    )
+    proposal_revise.add_argument("--proposal", required=True)
+    proposal_revise.add_argument("--file", required=True, help="proposal body, or - for stdin")
+    proposal_revise.add_argument("--amount", type=float)
+    proposal_revise.add_argument("--terms", dest="terms_summary")
+    proposal_sent = proposals_sub.add_parser(
+        "mark-sent", parents=[common], help="record that the client has this version"
+    )
+    proposal_sent.add_argument("--proposal", required=True)
+    proposal_sent.add_argument("--message", help="accepted outbound message that carried it")
+    proposal_sent.add_argument("--approval", help="approval behind that message")
+    proposal_list = proposals_sub.add_parser("list", parents=[common], help="list proposals")
+    proposal_list.add_argument("--opportunity")
+    proposal_list.add_argument("--campaign")
+    proposal_list.add_argument("--limit", type=int, default=50)
+
     suppress = subparsers.add_parser("suppress", parents=[common], help="add a suppression")
     suppress.add_argument("--destination", required=True)
     suppress.add_argument("--scope", choices=["email", "phone"], default="email")
@@ -402,7 +475,7 @@ def cmd_doctor(ctx):
             "host_support": "unverified",
             "email_send": sorted(registered),
             "email_read": list(inbox.READ_ADAPTERS),
-            "calendar": [],
+            "calendar": ["ics"],
             "adapters": {
                 name: {"registered": True, "network": getattr(cls, "requires_network", False)}
                 for name, cls in sorted(registered.items())
@@ -965,13 +1038,8 @@ def cmd_jobs(ctx):
     )
 
 
-def cmd_opportunities(ctx):
-    conn = ctx.conn
-    if ctx.args.action == "show":
-        return {"ok": True, **models.opportunity_detail(conn, ctx.args.id)}
-
-    opportunity = models.fetch(conn, "opportunities", ctx.args.id, "opportunity", field="--id")
-    for evidence_id in ctx.args.evidence:
+def _check_evidence(conn, opportunity, evidence_ids):
+    for evidence_id in evidence_ids:
         row = conn.execute(
             "SELECT id FROM business_evidence WHERE id = ? AND business_id = ?",
             (evidence_id, opportunity["business_id"]),
@@ -981,15 +1049,139 @@ def cmd_opportunities(ctx):
                 f"evidence {evidence_id} does not belong to this business",
                 field="--evidence",
             )
+
+
+def cmd_opportunities(ctx):
+    conn = ctx.conn
+    if ctx.args.action == "show":
+        return {"ok": True, **models.opportunity_detail(conn, ctx.args.id)}
+
+    opportunity = models.fetch(conn, "opportunities", ctx.args.id, "opportunity", field="--id")
+    evidence = list(ctx.args.evidence or [])
+    _check_evidence(conn, opportunity, evidence)
+
+    if ctx.args.action in ("win", "lose"):
+        outcome = "WON" if ctx.args.action == "win" else "LOST"
+        with db.transaction(conn):
+            stage = state_machine.transition(
+                conn,
+                opportunity["id"],
+                outcome,
+                reason=ctx.args.reason,
+                evidence_ids=evidence or None,
+            )
+            if outcome == "WON" and getattr(ctx.args, "value", None) is not None:
+                conn.execute(
+                    "UPDATE opportunities SET value_estimate = ?, updated_at = ? WHERE id = ?",
+                    (ctx.args.value, models.now_iso(), opportunity["id"]),
+                )
+            closed = proposals.close(conn, opportunity["id"], outcome)
+        return {
+            "ok": True,
+            "opportunity_id": opportunity["id"],
+            "stage": stage,
+            "value_estimate": getattr(ctx.args, "value", None),
+            "proposals_closed": closed,
+        }
+
     with db.transaction(conn):
         stage = state_machine.transition(
             conn,
             opportunity["id"],
             ctx.args.stage,
             reason=ctx.args.reason,
-            evidence_ids=ctx.args.evidence or None,
+            evidence_ids=evidence or None,
         )
     return {"ok": True, "opportunity_id": opportunity["id"], "stage": stage}
+
+
+def cmd_meetings(ctx):
+    conn = ctx.conn
+    if ctx.args.action == "create":
+        with db.transaction(conn):
+            meeting = meetings.create(
+                conn,
+                ctx.args.opportunity,
+                ctx.ws.root,
+                ctx.args.start,
+                ends_at=ctx.args.end,
+                duration_minutes=ctx.args.duration_minutes,
+                timezone_name=ctx.args.timezone,
+                attendees=ctx.args.attendee,
+                title=ctx.args.title,
+                location=ctx.args.location,
+                notes=ctx.args.notes,
+                evidence_ids=ctx.args.evidence or None,
+            )
+        return {"ok": True, "meeting": meeting}
+
+    if ctx.args.action == "cancel":
+        with db.transaction(conn):
+            meeting = meetings.cancel(conn, ctx.args.meeting, reason=ctx.args.reason)
+        return {"ok": True, "meeting": meeting}
+
+    campaign_id = None
+    if ctx.args.campaign:
+        campaign_id = models.fetch(
+            conn, "campaigns", ctx.args.campaign, "campaign", field="--campaign"
+        )["id"]
+    if ctx.args.opportunity:
+        models.fetch(conn, "opportunities", ctx.args.opportunity, "opportunity", field="--opportunity")
+    rows = meetings.listing(
+        conn,
+        campaign_id=campaign_id,
+        opportunity_id=ctx.args.opportunity,
+        limit=ctx.args.limit,
+    )
+    return {"ok": True, "count": len(rows), "meetings": rows}
+
+
+def cmd_proposals(ctx):
+    conn = ctx.conn
+    action = ctx.args.action
+    if action in ("create", "revise"):
+        with db.transaction(conn):
+            if action == "create":
+                proposal = proposals.create(
+                    conn,
+                    ctx.args.opportunity,
+                    ctx.args.file,
+                    ctx.ws.root,
+                    amount=ctx.args.amount,
+                    terms_summary=ctx.args.terms_summary,
+                )
+            else:
+                proposal = proposals.revise(
+                    conn,
+                    ctx.args.proposal,
+                    ctx.args.file,
+                    ctx.ws.root,
+                    amount=ctx.args.amount,
+                    terms_summary=ctx.args.terms_summary,
+                )
+        return {"ok": True, "proposal": proposal}
+
+    if action == "mark-sent":
+        with db.transaction(conn):
+            proposal = proposals.mark_sent(
+                conn, ctx.args.proposal, approval_id=ctx.args.approval, message_id=ctx.args.message
+            )
+        return {"ok": True, "proposal": proposal}
+
+    campaign_id = None
+    if ctx.args.campaign:
+        campaign_id = models.fetch(
+            conn, "campaigns", ctx.args.campaign, "campaign", field="--campaign"
+        )["id"]
+    if ctx.args.opportunity:
+        models.fetch(conn, "opportunities", ctx.args.opportunity, "opportunity", field="--opportunity")
+    rows = proposals.listing(
+        conn,
+        opportunity_id=ctx.args.opportunity,
+        campaign_id=campaign_id,
+        limit=ctx.args.limit,
+    )
+    return {"ok": True, "count": len(rows), "proposals": rows}
 
 
 def cmd_suppress(ctx):
@@ -1023,6 +1215,8 @@ HANDLERS = {
     "followups": cmd_followups,
     "jobs": cmd_jobs,
     "opportunities": cmd_opportunities,
+    "meetings": cmd_meetings,
+    "proposals": cmd_proposals,
     "suppress": cmd_suppress,
 }
 

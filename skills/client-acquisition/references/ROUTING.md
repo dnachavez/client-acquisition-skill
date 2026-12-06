@@ -1,8 +1,7 @@
 # Where each request goes
 
-Discovery, enrichment, outreach, inbox and qualification ship today. Meetings and
-proposals arrive in M3; say that plainly instead of improvising commands that do
-not exist.
+Every stage of the pipeline has a command. Meetings, proposals and closes write
+local records and files; none of them contact a calendar or mail server.
 
 | Intent | Command path |
 |---|---|
@@ -29,6 +28,14 @@ not exist.
 | what is due today | `acq followups due`, `acq jobs run` |
 | decide if a lead is worth a proposal | `acq opportunities show --id <id>`, then the sales-qualification skill |
 | record a qualification | `acq opportunities transition --id <id> --stage QUALIFIED --evidence <ev_id>` |
+| book a meeting | `acq meetings create --opportunity <id> --start <iso> --evidence <ev_id>` |
+| see scheduled meetings | `acq meetings list --opportunity <id>` |
+| cancel a meeting | `acq meetings cancel --meeting <id> --reason "..."` |
+| write a proposal | `acq proposals create --opportunity <id> --file <path> --amount <n>` |
+| change a proposal | `acq proposals revise --proposal <id> --file <path>` |
+| record the send | `acq proposals mark-sent --proposal <id> --message <msg_id>` |
+| close a deal | `acq opportunities win --id <id> --value <n> --evidence <ev_id>` |
+| record a loss | `acq opportunities lose --id <id> --reason "..." --evidence <ev_id>` |
 
 ## Routing judgment
 
@@ -43,3 +50,5 @@ not exist.
   not stored, and never report a reply that is not in the list.
 - "Is this one worth it?" is qualification, and the transition needs evidence
   ids from the same business.
+- "Book them for Tuesday" is `meetings create` with the time they agreed to, and
+  it needs the reply id where they agreed. Never invent a slot.
