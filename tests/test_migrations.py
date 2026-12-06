@@ -58,5 +58,35 @@ class MigrationTests(unittest.TestCase):
         self.assertTrue(list(backups.glob("pre-migration-*.db")))
 
 
+    def test_migrations_ship_inside_the_package(self):
+        directory = migrations.migrations_dir()
+        self.assertTrue(directory.is_dir())
+        self.assertEqual(directory.parent, Path(migrations.__file__).resolve().parent)
+        self.assertGreaterEqual(max(version for version, _ in migrations.discovered()), 4)
+
+    def test_missing_migration_files_are_an_error_not_an_empty_schema(self):
+        with self.assertRaises(AcqError):
+            migrations.discovered(Path(self.tmp.name) / "nope")
+
+    def test_init_fails_loudly_when_the_install_has_no_migrations(self):
+        missing = Path(self.tmp.name) / "nope"
+        with mock.patch.object(migrations, "migrations_dir", return_value=missing):
+            result = run(["init"], self.home)
+        self.assertNotEqual(result.code, 0)
+        self.assertEqual(result.data["error"]["code"], "internal")
+        self.assertIn("migration files are missing", result.data["error"]["message"])
+
+    def test_doctor_warns_when_the_install_has_no_migrations(self):
+        init(self.home)
+        missing = Path(self.tmp.name) / "nope"
+        with mock.patch.object(migrations, "migrations_dir", return_value=missing):
+            result = run(["doctor"], self.home)
+        self.assertEqual(result.code, 0, result.out + result.err)
+        self.assertIn(
+            "migration files are missing",
+            " ".join(result.data["warnings"]),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

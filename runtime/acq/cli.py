@@ -446,11 +446,19 @@ def cmd_doctor(ctx):
         conn = db.connect(ctx.ws.db_path)
         try:
             schema = db.schema_version(conn)
-            pending = len(migrations.pending(conn))
+            try:
+                pending = len(migrations.pending(conn))
+            except AcqError:
+                pending = 0
+                warnings.append(
+                    f"migration files are missing from this install ({migrations.migrations_dir()})"
+                )
         finally:
             conn.close()
         if pending:
             warnings.append(f"{pending} migration(s) pending; run acq migrate")
+        if schema == 0:
+            warnings.append("schema is empty; run acq init")
     else:
         warnings.append("workspace is not initialised; run acq init")
 

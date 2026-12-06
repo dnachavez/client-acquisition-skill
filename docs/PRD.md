@@ -272,7 +272,7 @@ client-acquisition-skills/
 │   ├── outreach.schema.json
 │   └── reply.schema.json
 │
-├── migrations/
+├── runtime/acq/sql/
 │   ├── 0001_initial.sql
 │   └── 0002_indexes.sql
 │

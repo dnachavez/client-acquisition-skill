@@ -1,4 +1,4 @@
-"""Versioned schema migrations from migrations/*.sql."""
+"""Versioned schema migrations from sql/*.sql shipped inside the package."""
 
 import shutil
 import sqlite3
@@ -10,11 +10,18 @@ from .errors import AcqError
 
 
 def migrations_dir():
-    return Path(__file__).resolve().parents[2] / "migrations"
+    # Package data, not a repository directory: an installed wheel has no repo
+    # root, and a schema-0 database that reports ok is worse than a hard error.
+    return Path(__file__).resolve().parent / "sql"
 
 
 def discovered(directory=None):
     directory = Path(directory) if directory else migrations_dir()
+    if not directory.is_dir():
+        raise AcqError(
+            f"migration files are missing at {directory}",
+            hint="the package is incomplete; reinstall the bundle from a clean checkout",
+        )
     found = []
     for path in sorted(directory.glob("*.sql")):
         try:

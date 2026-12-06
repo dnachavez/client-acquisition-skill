@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -t tests
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: An installed wheel has a usable schema
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet .
+          export ACQ_HOME="$RUNNER_TEMP/home"
+          "$RUNNER_TEMP/venv/bin/acq" init --json > "$RUNNER_TEMP/init.json"
+          cat "$RUNNER_TEMP/init.json"
+          python - "$RUNNER_TEMP/init.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          assert data["ok"] is True, data
+          assert data["schema_version"] >= 4, data
+          PY
+          "$RUNNER_TEMP/venv/bin/acq" campaign list --json
+          "$RUNNER_TEMP/venv/bin/acq" doctor --json
+
+  skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python install.py --host claude-code --scope project --dry-run
+      - run: python install.py --host codex --scope project --dry-run

@@ -14,10 +14,11 @@ adapters are still absent by design.
 
 ## What it does not claim
 
-- **Format-portable, not host-verified.** The skills follow the open Agent
-  Skills format. This machine has no way to run Claude Code, Codex, Gemini CLI,
-  Copilot or Cursor end to end, so host activation is untested. `acq doctor`
-  reports `host_support: unverified` and always will until a host passes.
+- **One host verified, four not.** The skills follow the open Agent Skills
+  format. All seven are discovered by Claude Code 2.1.335 (checked 2026-12-06).
+  Codex, Gemini CLI, Copilot and Cursor read the same format but have not been
+  run end to end. `acq doctor` reports `host_support: unverified` regardless:
+  the runtime cannot see the host it runs under.
 - **No autonomous sending.** Every send needs an approval bound to the draft's
   exact content. Editing the draft voids it.
 - **`.eml` is not delivery.** The default adapter writes a file. Only a mail
@@ -66,6 +67,18 @@ There is no universal skills directory; each host reads a different one:
 `--host auto` picks the first host directory that exists and prints the manual
 paths when none does. `uninstall.py --host … --scope …` removes only the paths
 recorded in the installer manifest.
+
+The installer runs from a checkout, because the skills live next to it. The
+runtime also installs as a package, which is enough to run `acq` without
+cloning:
+
+```bash
+pip install .
+acq init
+```
+
+The wheel carries the CLI and its schema migrations, not `install.py` or
+`skills/`; skills still come from the checkout.
 
 ## Quickstart
 

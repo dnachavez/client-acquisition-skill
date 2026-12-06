@@ -16,5 +16,8 @@ acq = "acq.cli:main"
 [tool.setuptools]
 package-dir = { "" = "runtime" }
 
+[tool.setuptools.package-data]
+acq = ["sql/*.sql"]
+
 [tool.setuptools.packages.find]
 where = ["runtime"]
